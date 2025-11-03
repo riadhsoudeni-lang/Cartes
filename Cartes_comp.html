@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analyse de Changements Multi-temporels - Backend Connecté</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="icon" href="https://cdn-icons-png.flaticon.com/512/616/616408.png">
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" />
+    <!-- Leaflet Side-by-Side -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-side-by-side@2.2.0/dist/leaflet-side-by-side.css" />
+    
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Flatpickr CSS pour les calendriers -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #3498db;
+            --accent-color: #e74c3c;
+            --success-color: #27ae60;
+            --warning-color: #f39c12;
+        }
+        
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f8f9fa;
+            height: 100vh;
+            overflow: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, var(--primary-color), #1a2530);
+            color: white;
+            padding: 12px 0;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 1000;
+            position: relative;
+        }
+        
+        /* NOUVEAU: Conteneur principal des cartes */
+        .maps-container {
+            display: flex;
+            height: calc(100vh - 60px);
+            width: 100%;
+            transition: all 0.3s ease;
+        }
+        
+        .single-map-mode {
+            flex-direction: column;
+        }
+        
+        .single-map-mode .comparison-map {
+            width: 100% !important;
+            display: block !important;
+        }
+        
+        .comparison-map {
+            flex: 1;
+            height: 100%;
+            position: relative;
+            transition: all 0.3s ease;
+        }
+        
+        .comparison-map:first-child {
+            border-right: 2px solid #ccc;
+        }
+        
+        .map-divider {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 4px;
+            background: var(--secondary-color);
+            cursor: col-resize;
+            z-index: 1000;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        
+        .map-overlay {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(255,255,255,0.9);
+            padding: 8px 12px;
+            border-radius: 5px;
+            font-size: 0.9rem;
+            font-weight: bold;
+            z-index: 1000;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        
+        .map-controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 1000;
+            background: white;
+            padding: 8px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+        }
+        
+        /* MODIFICATION: Supprimer l'ancien style #map et le remplacer */
+        .map {
+            height: 100%;
+            width: 100%;
+            z-index: 1;
+        }
+        
+        .sidebar {
+            position: fixed;
+            top: 60px;
+            left: 0;
+            height: calc(100vh - 60px);
+            width: 400px;
+            background: white;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.1);
+            z-index: 1000;
+            transition: transform 0.3s ease;
+            overflow-y: auto;
+        }
+        
+        .sidebar.collapsed {
+            transform: translateX(-100%);
+        }
+        
+        .sidebar-content {
+            padding: 20px;
+            height: 100%;
+        }
+        
+        .sidebar-toggle {
+            position: fixed;
+            top: 70px;
+            left: 400px;
+            z-index: 1001;
+            background: white;
+            border: none;
+            border-radius: 0 5px 5px 0;
+            padding: 10px 8px;
+            box-shadow: 2px 0 5px rgba(0,0,0,0.2);
+            transition: left 0.3s ease;
+        }
+        
+        .sidebar.collapsed + .sidebar-toggle {
+            left: 0;
+        }
+        
+        .control-panel {
+            background-color: white;
+            border-radius: 10px;
+            height: 100%;
+            overflow-y: auto;
+        }
+        
+        .timeline-container {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+        }
+        
+        .api-status {
+            padding: 8px 12px;
+            border-radius: 5px;
+            margin: 10px 0;
+            font-size: 0.9rem;
+        }
+        
+        .status-connected {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        
+        .status-disconnected {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        
+        .processing-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+            display: none;
+        }
+        
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid #f3f3f3;
+            border-top: 5px solid var(--secondary-color);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .task-queue {
+            margin-top: 15px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        
+        .task-item {
+            padding: 8px;
+            border-left: 3px solid var(--secondary-color);
+            margin-bottom: 5px;
+            background: #f8f9fa;
+            font-size: 0.85rem;
+        }
+        
+        .task-completed {
+            border-left-color: var(--success-color);
+        }
+        
+        .task-error {
+            border-left-color: var(--accent-color);
+        }
+        
+        .legend {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            padding: 12px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 0 15px rgba(0,0,0,0.2);
+            z-index: 1000;
+            max-width: 250px;
+        }
+        
+        .draw-toolbar {
+            position: absolute;
+            top: 100px;
+            left: 20px;
+            background: white;
+            padding: 10px;
+            border-radius: 8px;
+            box-shadow: 0 0 15px rgba(0,0,0,0.2);
+            z-index: 1000;
+        }
+        
+        .notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 15px 20px;
+            background: var(--success-color);
+            color: white;
+            border-radius: 5px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            z-index: 2000;
+            display: none;
+        }
+        
+        .btn-custom {
+            background-color: var(--secondary-color);
+            color: white;
+            border: none;
+            transition: all 0.3s;
+        }
+        
+        .btn-custom:hover {
+            background-color: #2980b9;
+            transform: translateY(-2px);
+        }
+        
+        .image-preview {
+            width: 100%;
+            height: 120px;
+            background-color: #eee;
+            border-radius: 5px;
+            margin: 5px 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #777;
+            font-style: italic;
+            overflow: hidden;
+        }
+        
+        .image-preview img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: cover;
+        }
+        
+        .tab-content {
+            padding: 15px 0;
+        }
+        
+        .compact-control {
+            margin-bottom: 15px;
+        }
+        
+        .compact-control .form-label {
+            font-size: 0.9rem;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+        
+        .compact-control .form-select,
+        .compact-control .form-control {
+            font-size: 0.85rem;
+            padding: 6px 12px;
+        }
+        
+        .section-title {
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--primary-color);
+            margin-bottom: 10px;
+            padding-bottom: 5px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .comparison-controls {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 10px 0;
+        }
+        
+        .date-slider-container {
+            margin: 15px 0;
+        }
+        
+        .date-label {
+            font-size: 0.8rem;
+            color: #666;
+            margin-bottom: 5px;
+        }
+        
+        .comparison-mode-selector {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        
+        .comparison-mode-btn {
+            flex: 1;
+            padding: 8px;
+            border: 2px solid #dee2e6;
+            border-radius: 5px;
+            background: white;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-align: center;
+            font-size: 0.8rem;
+        }
+        
+        .comparison-mode-btn.active {
+            border-color: var(--secondary-color);
+            background-color: var(--secondary-color);
+            color: white;
+        }
+        
+        .comparison-mode-btn:hover {
+            border-color: var(--secondary-color);
+        }
+        
+        .layer-control {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin: 5px 0;
+            padding: 5px;
+            background: white;
+            border-radius: 4px;
+            border: 1px solid #dee2e6;
+        }
+        
+        .layer-info {
+            font-size: 0.8rem;
+        }
+        
+        .layer-date {
+            font-weight: 600;
+            color: var(--primary-color);
+        }
+        
+        .layer-source {
+            color: #666;
+            font-size: 0.7rem;
+        }
+        
+        .comparison-slider {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 1000;
+            background: white;
+            padding: 10px;
+            border-radius: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+        }
+        
+        .comparison-overlay {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 1000;
+            background: rgba(255,255,255,0.9);
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 0.8rem;
+            font-weight: bold;
+        }
+        
+        .left-overlay {
+            left: 10px;
+        }
+        
+        .right-overlay {
+            right: 10px;
+            left: auto;
+        }
+        
+        .split-screen-controls {
+            position: absolute;
+            top: 70px;
+            right: 20px;
+            z-index: 1000;
+            background: white;
+            padding: 10px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+        }
+        
+        /* NOUVEAU: Styles pour les contrôles de synchronisation */
+        .sync-controls {
+            position: absolute;
+            top: 50px;
+            right: 10px;
+            z-index: 1000;
+            background: white;
+            padding: 8px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+        }
+        
+        .sync-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 5px;
+        }
+        
+        .sync-active {
+            background-color: var(--success-color);
+        }
+        
+        .sync-inactive {
+            background-color: #ccc;
+        }
+        
+        /* Styles pour les calendriers */
+        .date-picker-container {
+            margin-bottom: 15px;
+        }
+        
+        .date-picker-label {
+            font-size: 0.9rem;
+            font-weight: 600;
+            margin-bottom: 5px;
+            color: var(--primary-color);
+        }
+        
+        .date-display {
+            font-size: 0.8rem;
+            color: #666;
+            margin-top: 5px;
+            padding: 5px;
+            background: #f8f9fa;
+            border-radius: 4px;
+        }
+        
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin-bottom: 15px;
+        }
+        
+        .calendar-container {
+            border: 1px solid #dee2e6;
+            border-radius: 8px;
+            padding: 10px;
+            background: white;
+        }
+        
+        .calendar-title {
+            font-size: 0.85rem;
+            font-weight: 600;
+            text-align: center;
+            margin-bottom: 10px;
+            color: var(--primary-color);
+        }
+        
+        .flatpickr-input {
+            font-size: 0.85rem;
+            padding: 8px 12px;
+            width: 100%;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="container">
+            <div class="row align-items-center">
+                <div class="col-md-6">
+                    <h1 class="h3 mb-0"><i class="fas fa-satellite me-2"></i>Analyse de Changements Multi-temporels</h1>
+                    <p class="mb-0">Interface connectée aux services backend de traitement d'images</p>
+                </div>
+                <div class="col-md-6 text-end">
+                    <div id="apiStatus" class="api-status status-connected">
+                        <i class="fas fa-circle me-1"></i>Services backend connectés
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Barre latérale -->
+    <div class="sidebar" id="sidebar">
+        <div class="sidebar-content">
+            <div class="control-panel">
+                <ul class="nav nav-tabs" id="controlTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active" id="analysis-tab" data-bs-toggle="tab" data-bs-target="#analysis" type="button" role="tab">
+                            <i class="fas fa-cog me-1"></i>Analyse
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="comparison-tab" data-bs-toggle="tab" data-bs-target="#comparison" type="button" role="tab">
+                            <i class="fas fa-columns me-1"></i>Comparaison
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="images-tab" data-bs-toggle="tab" data-bs-target="#images" type="button" role="tab">
+                            <i class="fas fa-images me-1"></i>Images
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="results-tab" data-bs-toggle="tab" data-bs-target="#results" type="button" role="tab">
+                            <i class="fas fa-chart-bar me-1"></i>Résultats
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="api-tab" data-bs-toggle="tab" data-bs-target="#api" type="button" role="tab">
+                            <i class="fas fa-code me-1"></i>API
+                        </button>
+                    </li>
+                </ul>
+                
+                <div class="tab-content" id="controlTabsContent">
+                    <!-- Onglet Analyse -->
+                    <div class="tab-pane fade show active" id="analysis" role="tabpanel">
+                        <div class="section-title mt-3">Configuration de l'analyse</div>
+                        
+                        <div class="compact-control">
+                            <label for="timeRange" class="form-label">Période d'analyse</label>
+                            <select class="form-select" id="timeRange">
+                                <option value="1month">1 mois</option>
+                                <option value="3months" selected>3 mois</option>
+                                <option value="6months">6 mois</option>
+                                <option value="1year">1 an</option>
+                                <option value="custom">Personnalisé</option>
+                            </select>
+                        </div>
+                        
+                        <div class="compact-control">
+                            <label for="analysisAlgorithm" class="form-label">Algorithme de détection</label>
+                            <select class="form-select" id="analysisAlgorithm">
+                                <option value="ndvi">NDVI (Végétation)</option>
+                                <option value="ndwi">NDWI (Eau)</option>
+                                <option value="pca">Analyse en Composantes Principales</option>
+                                <option value="randomForest">Random Forest</option>
+                                <option value="cnn">Réseau de Neurones Convolutif</option>
+                            </select>
+                        </div>
+                        
+                        <div class="compact-control">
+                            <label class="form-label">Sources d'images</label>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="sentinel2" checked>
+                                <label class="form-check-label" for="sentinel2">
+                                    Sentinel-2
+                                </label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="landsat8">
+                                <label class="form-check-label" for="landsat8">
+                                    Landsat-8
+                                </label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="modis">
+                                <label class="form-check-label" for="modis">
+                                    MODIS
+                                </label>
+                            </div>
+                        </div>
+                        
+                        <div class="section-title">Actions</div>
+                        <div class="d-grid gap
